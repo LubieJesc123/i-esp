@@ -1,3 +1,4 @@
+
 package pl.ironmc.iiesp;
 
 import net.fabricmc.api.ClientModInitializer;
@@ -9,13 +10,15 @@ import net.minecraft.scoreboard.Scoreboard;
 import net.minecraft.scoreboard.Team;
 import net.minecraft.util.Formatting;
 
-import java.util.HashSet;
-import java.util.Set;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
 
-public final class IIEspClient implements ClientModInitializer {
-    private static final String AXE_TEAM_NAME = "iiesp_axe";
-    private static final String BOW_TEAM_NAME = "iiesp_bow";
-    private final Set<String> markedLastTick = new HashSet<>();
+public class IIEspClient implements ClientModInitializer {
+
+    private final Map<UUID, Formatting> detected = new HashMap<>();
+
+    private Object lastWorld;
 
     @Override
     public void onInitializeClient() {
@@ -23,47 +26,63 @@ public final class IIEspClient implements ClientModInitializer {
     }
 
     private void tick(MinecraftClient client) {
-        if (client.world == null || client.player == null) return;
 
-        Scoreboard scoreboard = client.world.getScoreboard();
-        Team axeTeam = getOrCreateTeam(scoreboard, AXE_TEAM_NAME, Formatting.RED);
-        Team bowTeam = getOrCreateTeam(scoreboard, BOW_TEAM_NAME, Formatting.GREEN);
-
-        Set<String> markedNow = new HashSet<>();
-
-        for (PlayerEntity target : client.world.getPlayers()) {
-            if (target == client.player) continue;
-
-            String name = target.getNameForScoreboard();
-            boolean hasAxe = target.getMainHandStack().isOf(Items.GOLDEN_AXE);
-            boolean hasBow = target.getMainHandStack().isOf(Items.BOW);
-
-            if (hasAxe || hasBow) {
-                target.setGlowing(true);
-                Team wanted = hasAxe ? axeTeam : bowTeam;
-                if (scoreboard.getScoreHolderTeam(name) != wanted) {
-                    scoreboard.addScoreHolderToTeam(name, wanted);
-                }
-                markedNow.add(name);
-            } else if (markedLastTick.contains(name)) {
-                target.setGlowing(false);
-                Team current = scoreboard.getScoreHolderTeam(name);
-                if (current == axeTeam || current == bowTeam) {
-                    scoreboard.clearTeam(name);
-                }
-            }
+        if (client.world == null || client.player == null) {
+            detected.clear();
+            lastWorld = null;
+            return;
         }
 
-        markedLastTick.clear();
-        markedLastTick.addAll(markedNow);
+        if (lastWorld != client.world) {
+            detected.clear();
+            lastWorld = client.world;
+        }
+
+        Scoreboard scoreboard = client.world.getScoreboard();
+
+        Team red = getTeam(scoreboard, "iiesp_red", Formatting.RED);
+        Team green = getTeam(scoreboard, "iiesp_green", Formatting.GREEN);
+
+        for (PlayerEntity player : client.world.getPlayers()) {
+
+            if (player == client.player) continue;
+
+            UUID uuid = player.getUuid();
+
+            if (player.getMainHandStack().isOf(Items.GOLDEN_AXE)) {
+                detected.put(uuid, Formatting.RED);
+            }
+
+            if (player.getMainHandStack().isOf(Items.BOW)) {
+                detected.put(uuid, Formatting.GREEN);
+            }
+
+            Formatting color = detected.get(uuid);
+
+            if (color == null) continue;
+
+            Team team = color == Formatting.RED ? red : green;
+
+            player.setGlowing(true);
+
+            String name = player.getNameForScoreboard();
+
+            if (scoreboard.getScoreHolderTeam(name) != team) {
+                scoreboard.addScoreHolderToTeam(name, team);
+            }
+        }
     }
 
-    private Team getOrCreateTeam(Scoreboard scoreboard, String name, Formatting color) {
+    private Team getTeam(Scoreboard scoreboard, String name, Formatting color) {
+
         Team team = scoreboard.getTeam(name);
+
         if (team == null) {
             team = scoreboard.addTeam(name);
         }
+
         team.setColor(color);
+
         return team;
     }
 }
